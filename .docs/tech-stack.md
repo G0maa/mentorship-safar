@@ -9,8 +9,8 @@ _Owner: TODO · Last reviewed: TODO_
 | Backend | TODO | |
 | Datastore | TODO | |
 | Identity | TODO | |
-| Payments | TODO | External gateway |
-| Flight / hotel inventory | TODO | Supplier API or seeded data |
+| Payments | Stripe (test mode) | Safar is merchant of record; manual capture lets us charge only after the supplier confirms. See [pay-for-booking](./use-cases/booking/pay-for-booking/pay-for-booking.md). |
+| Flight / hotel inventory | Duffel | One API across many airlines with a free test mode; paid from Safar's Duffel balance. Hotels via Duffel Stays, later. |
 | Infra / hosting | TODO | |
 
 <!-- TODO: versions, build tool, CI/CD, environments. -->

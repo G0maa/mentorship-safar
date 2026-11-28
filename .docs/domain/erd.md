@@ -6,5 +6,58 @@ _Owner: TODO · Last reviewed: TODO_
 
 ```mermaid
 erDiagram
-    %% TODO
+    TRAVELLER ||--o{ BOOKING : places
+    BOOKING ||--|{ BOOKING_PASSENGER : "travels with"
+    BOOKING ||--|| PAYMENT : "paid by"
+    PAYMENT ||--o{ PAYMENT_EVENT : "changed by"
+
+    BOOKING {
+        uuid id PK
+        uuid traveller_id FK
+        string status
+        string offer_id "Duffel off_..."
+        timestamp offer_expires_at
+        bigint total_amount "minor units"
+        string currency
+        string supplier_order_id "Duffel ord_..., null until confirmed"
+        string supplier_booking_reference
+        string failure_reason
+        timestamp created_at
+        timestamp confirmed_at
+        int version
+    }
+    BOOKING_PASSENGER {
+        uuid id PK
+        uuid booking_id FK
+        string supplier_passenger_id "Duffel pas_..."
+        string type
+        string given_name
+        string family_name
+        date born_on
+    }
+    PAYMENT {
+        uuid id PK
+        uuid booking_id FK
+        string provider "STRIPE"
+        string provider_payment_id "pi_..."
+        string status
+        bigint amount "minor units"
+        string currency
+        string last_failure_reason
+        timestamp authorized_at
+        timestamp captured_at
+        timestamp voided_at
+        int version
+    }
+    PAYMENT_EVENT {
+        uuid id PK
+        uuid payment_id FK
+        string provider
+        string provider_event_id UK "evt_..."
+        string type
+        timestamp received_at
+        timestamp processed_at
+    }
 ```
+
+Introduced by [pay-for-booking](../use-cases/booking/pay-for-booking/pay-for-booking.md). `TRAVELLER` is defined by the identity use-cases, which are not written yet.

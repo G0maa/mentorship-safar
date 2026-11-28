@@ -13,4 +13,14 @@ _Owner: TODO · Last reviewed: TODO_
 | Booking | A committed reservation created from an offer, with a lifecycle of its own (TODO: `domain/state-machines.md`). |
 | Property | A place to stay listed on the platform, such as a hotel or an apartment, with rooms and rates. |
 | Itinerary | The flights that make up one trip: one or more segments, one way or return. |
+| Supplier | The external system Safar books inventory through. For flights this is Duffel. |
+| Supplier order | The booking as the supplier records it (a Duffel order), with the airline's booking reference. A confirmed booking has exactly one. |
+| Payment | The traveller's payment for one booking, held at the payment gateway (a Stripe PaymentIntent), with a lifecycle of its own. |
+| Authorization | Reserving the traveller's money on their card without taking it. Can later be captured or voided. |
+| Capture | Taking money that was authorized. The traveller is charged only on capture. |
+| Void | Releasing an authorization before capture, so the traveller is never charged. |
+| Refund | Returning money after capture. |
+| Duffel balance | Safar's prepaid account with Duffel, from which supplier orders are paid. |
+| Merchant of record | The party that charges the traveller and appears on their card statement. For Safar bookings, Safar. |
+| Payment window | The time a booking may stay unpaid before it expires; it ends at the offer's expiry. |
 | <!-- TODO --> | |

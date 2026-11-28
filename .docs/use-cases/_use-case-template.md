@@ -20,6 +20,12 @@ One sentence. What the actor achieves, in the language of the [glossary](../../.
 
 Who triggers this — one of the roles in [actors](../../../actors/actors.md).
 
+## Assumptions
+
+Optional. Decisions this use case takes as given, such as which supplier or provider it relies on, with links to their ADRs. Numbered.
+
+1.
+
 ## Preconditions
 
 What must already be true before the flow can start. Numbered.
@@ -51,6 +57,10 @@ Every rejection names the message the caller sees.
 
 - **2a. <condition>:** reject — "<message>".
 - **3a. <condition>:** reject — "<message>".
+
+## State Machines
+
+Optional. One `stateDiagram-v2` per entity whose status this use case changes.
 
 ## Postconditions
 
@@ -96,6 +106,10 @@ sequenceDiagram
     S-->>C: response
     C-->>Actor: 200 OK
 ```
+
+## Pseudocode
+
+Optional. The handlers, jobs and webhooks behind the flow, in plain pseudocode, when the ordering or failure handling is too subtle for the scenario alone.
 
 # Notes
 

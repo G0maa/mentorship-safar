@@ -8,3 +8,6 @@ _Owner: TODO · Last reviewed: TODO_
 ## Flight Search
 - [search-flights](./flight-search/search-flights/search-flights.md)
 -->
+
+## Booking
+- [pay-for-booking](./booking/pay-for-booking/pay-for-booking.md)

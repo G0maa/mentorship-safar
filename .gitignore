@@ -1,0 +1,23 @@
+### IntelliJ IDEA ###
+.idea/
+*.iws
+*.iml
+*.ipr
+
+### VS Code ###
+.vscode/
+
+### Build output ###
+target/
+build/
+
+### OS ###
+.DS_Store
+
+### Local agent state ###
+.remember/
+.superpowers/
+
+# Implementation plans are working notes, not part of the repo.
+.docs/use-cases/**/implementation-plan.md
+.docs/designs/*-plan.md

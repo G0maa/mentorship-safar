@@ -15,6 +15,9 @@ All Safar documentation lives here. Start with this page.
 2. [Tech Stack](./tech-stack.md)
 3. [ERD](./domain/erd.md): the data model
 
+### Research
+1. [Inventory sources](./research/inventory-sources.md): GDS vs NDC vs aggregators like Duffel, and the options for hotels
+
 ### Decisions
 1. [Architecture Decision Records](./decisions/): the log of why we chose X
 2. [Designs](./designs/): design specs for work that is not a use-case

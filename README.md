@@ -10,7 +10,7 @@ All project documentation lives under [`.docs`](./.docs). Start at the
 - [Glossary](./.docs/glossary.md) · [Actors](./.docs/actors/actors.md) · [User Journeys](./.docs/user-journeys/user-journeys.md)
 - [Use Cases](./.docs/use-cases/use-cases.md): one folder per use case; [`pay-for-booking`](./.docs/use-cases/booking/pay-for-booking/pay-for-booking.md) is the reference shape
 - [Architecture](./.docs/architecture/architecture.md) · [ERD](./.docs/domain/erd.md) · [Tech Stack](./.docs/tech-stack.md)
-- [Architecture Decision Records](./.docs/decisions/)
+- [Architecture Decision Records](./.docs/decisions/) · [Inventory sources](./.docs/research/inventory-sources.md): GDS vs NDC vs Duffel
 - [Mentorship tasks](./.docs/mentorship-tasks.md): done and upcoming tasks, tracked under the umbrella issue [#3](https://github.com/G0maa/mentorship-safar/issues/3)
 
 New spec or decision? Copy the matching skeleton from the

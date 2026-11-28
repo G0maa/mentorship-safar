@@ -1,3 +1,13 @@
+**Contents**
+
+- [Goal](#goal) · [Actor](#actor) · [Assumptions](#assumptions) · [Preconditions](#preconditions)
+- [Business Rules](#business-rules)
+- [Main Success Scenario](#main-success-scenario) · [Exception Flows](#exception-flows) · [Postconditions](#postconditions)
+- [State Machines](#state-machines) · [Data Model](#data-model)
+- [Diagram](#diagram): [Flowchart](#flowchart) · [Sequence Diagram](#sequence-diagram)
+- [Pseudocode](#pseudocode): [Create a booking](#create-a-booking) · [Stripe webhook](#handle-a-stripe-webhook) · [Confirm with the supplier](#confirm-with-the-supplier) · [Capture, or compensate](#capture-or-compensate) · [Scheduled jobs](#scheduled-jobs)
+- [Notes](#notes)
+
 # Goal
 
 A traveller pays for a flight offer and receives a confirmed booking, charged only once the supplier has confirmed it.
@@ -205,155 +215,227 @@ Supplier confirmation runs as a database-backed job scheduled in the webhook's t
 
 ## Pseudocode
 
-```text
-// POST /api/v1/bookings
-createBooking(traveller, idempotencyKey, offerId, passengers, acceptedAmount, acceptedCurrency):
-    existing = bookings.findByKey(traveller, idempotencyKey)
-               ?: bookings.findActive(traveller, offerId)
-    if existing:
-        return resume(existing)                            // 1a; creates the intent if 3a left none
+Java-flavoured pseudocode: names and control flow are meant to be read, not compiled. Exception and rule numbers in comments refer to the sections above.
 
-    offer = duffel.getOffer(offerId)
-    if offer is missing or offer.expiresAt <= now + 2 minutes:
-        reject "This offer is no longer available. Please search again."
-    if offer.total != (acceptedAmount, acceptedCurrency):
-        reject "The price has changed to {offer.total}. Please confirm to continue."
-    if not passengersMatch(offer, passengers):
-        reject "Please check the passenger details: {problem}."
+### Create a booking
 
-    in transaction:                                        // unique indexes back up the checks above
-        booking = Booking(traveller, idempotencyKey, offer, passengers,
-                          status = PENDING_PAYMENT,
-                          paymentWindowEndsAt = offer.expiresAt - 2 minutes)
-        save booking
-        save Payment(booking, status = REQUIRES_PAYMENT, amount = offer.total)
-    return resume(booking)
+`POST /api/v1/bookings`
 
-resume(booking):
-    if booking.payment.providerId is null:
-        intent = stripe.createPaymentIntent(
-            amount = booking.total.minorUnits, currency = booking.currency,
-            captureMethod = MANUAL, metadata = { bookingId: booking.id },
-            idempotencyKey = "create-" + booking.id)       // 3a: on failure, reject "temporarily unavailable"
-        booking.payment.providerId = intent.id
-    return { bookingId: booking.id, clientSecret: stripe.clientSecret(booking.payment) }
+```java
+BookingResponse createBooking(Traveller traveller, String idempotencyKey, String offerId,
+                              List<Passenger> passengers, Money acceptedPrice) {
+    Booking existing = bookings.findByKey(traveller, idempotencyKey)
+            .or(() -> bookings.findActive(traveller, offerId))
+            .orElse(null);
+    if (existing != null) {
+        return resume(existing);                     // 1a; creates the intent if 3a left none
+    }
 
+    Offer offer = duffel.getOffer(offerId);
+    if (offer == null || offer.expiresAt().isBefore(now().plusMinutes(2))) {
+        throw reject("This offer is no longer available. Please search again.");      // 2a
+    }
+    if (!offer.total().equals(acceptedPrice)) {
+        throw reject("The price has changed to " + offer.total() + ". Please confirm to continue."); // 2b
+    }
+    if (!passengersMatch(offer, passengers)) {
+        throw reject("Please check the passenger details: " + problem);                 // 2c
+    }
 
-// POST /webhooks/stripe
-onStripeWebhook(rawBody, signatureHeader):
-    event = stripe.verifyAndParse(rawBody, signatureHeader)   // 400 if invalid
-    in transaction:
-        insert PaymentEvent(event.id, event.type)             // unique violation: duplicate, return 200
-        payment = payments.findByProviderId(event.paymentIntentId)
-        if payment is none: return 200                        // 6d
-        event.payment = payment
-        switch event.type:
-            "payment_intent.amount_capturable_updated":
-                markAuthorized(payment)
-            "payment_intent.payment_failed":
-                payment.lastFailureReason = event.failureReason   // stays REQUIRES_PAYMENT
-        event.processedAt = now
-    return 200
+    Booking booking = inTransaction(() -> {          // unique indexes back up the checks above
+        Booking b = bookings.save(new Booking(traveller, idempotencyKey, offer, passengers,
+                PENDING_PAYMENT, offer.expiresAt().minusMinutes(2)));
+        payments.save(new Payment(b, REQUIRES_PAYMENT, offer.total()));
+        return b;
+    });
+    return resume(booking);
+}
 
-markAuthorized(payment):                                   // also called by expireUnpaidBookings (4c)
-    if payment.transition(REQUIRES_PAYMENT -> AUTHORIZED)
-       and payment.booking.transition(PENDING_PAYMENT -> CONFIRMING):
-        schedule confirmWithSupplier(payment.booking.id)   // same transaction
-    else if payment.booking.status in (EXPIRED, FAILED):
-        stripe.cancelPaymentIntent(payment.providerId)     // 6c: void the late authorization
-        payment.transition(-> VOIDED)
+BookingResponse resume(Booking booking) {
+    Payment payment = booking.payment();
+    if (payment.providerId() == null) {
+        PaymentIntent intent = stripe.createPaymentIntent(
+                booking.total(), CaptureMethod.MANUAL,
+                Map.of("bookingId", booking.id()),
+                "create-" + booking.id());           // 3a: on failure, reject "temporarily unavailable"
+        payment.setProviderId(intent.id());
+    }
+    return new BookingResponse(booking.id(), stripe.clientSecret(payment));
+}
+```
 
+### Handle a Stripe webhook
 
-// database-backed job
-confirmWithSupplier(bookingId):
-    booking = bookings.get(bookingId)
-    if booking.status != CONFIRMING or not booking.takeSupplierLease(): return
+`POST /webhooks/stripe`
 
-    if booking.supplierOrderId is null:
-        order = findOrCreateOrder(booking)
-        if order is none: return                           // retry scheduled, failed or escalated
-        in transaction: booking.recordSupplierOrder(order.id, order.bookingReference)
-    capture(booking)
+```java
+HttpStatus onStripeWebhook(String rawBody, String signatureHeader) {
+    StripeEvent event = stripe.verifyAndParse(rawBody, signatureHeader);   // 6b: 400 if invalid
 
-findOrCreateOrder(booking):
-    if booking.supplierOutcomeUnknown:
-        order = duffel.listRecentOrders().find(o -> o.offerId == booking.offerId
-                                               and o.metadata.bookingId == booking.id)
-        if order and order.paidAt: return order
+    inTransaction(() -> {
+        PaymentEvent recorded = paymentEvents.insert(event.id(), event.type()); // unique violation = duplicate, 6a
+        Payment payment = payments.findByProviderId(event.paymentIntentId()).orElse(null);
+        if (payment == null) {
+            return;                                  // 6d
+        }
+        recorded.setPayment(payment);
+        switch (event.type()) {
+            case "payment_intent.amount_capturable_updated" -> markAuthorized(payment);
+            case "payment_intent.payment_failed" ->
+                    payment.setLastFailureReason(event.failureReason()); // 4a: stays REQUIRES_PAYMENT
+        }
+        recorded.setProcessedAt(now());
+    });
+    return HttpStatus.OK;                            // also returned for duplicates
+}
 
-    intent = stripe.getPaymentIntent(booking.payment.providerId)
-    if intent.status != requires_capture or intent.amountCapturable != booking.total:
-        booking.payment.transition(AUTHORIZED -> FAILED)
-        booking.fail("payment not capturable")             // 7a
-        return none
+// Also called by expireUnpaidBookings when a webhook was missed (4c).
+void markAuthorized(Payment payment) {
+    Booking booking = payment.booking();
+    if (payment.transition(REQUIRES_PAYMENT, AUTHORIZED)
+            && booking.transition(PENDING_PAYMENT, CONFIRMING)) {
+        jobs.schedule(confirmWithSupplier(booking.id()));     // same transaction
+    } else if (booking.status() == EXPIRED || booking.status() == FAILED) {
+        stripe.cancelPaymentIntent(payment.providerId());     // 6c: void the late authorization
+        payment.transitionTo(VOIDED);
+    }
+}
+```
 
-    try:
-        order = duffel.createOrder(type = INSTANT, offer = booking.offerId,
-            passengers = booking.passengers,
-            payments = [{ type: BALANCE, amount: booking.total, currency: booking.currency }],
-            metadata = { bookingId: booking.id })
-        if order.paidAt is null: throw UnknownOutcome      // 8a
-        return order
-    catch DuffelRejected as e:
-        if booking.supplierOutcomeUnknown:
-            booking.needsAttention("rejected after an unknown attempt: " + e.reason)
-            return none
-        stripe.cancelPaymentIntent(booking.payment.providerId)    // void, 7b
-        booking.payment.transition(AUTHORIZED -> VOIDED)
-        booking.fail(e.reason)
-        if e.reason == INSUFFICIENT_BALANCE: alertAdmin(booking)  // 7c
-        return none
-    catch Timeout or UnknownOutcome:
-        booking.supplierOutcomeUnknown = true
-        if now - booking.supplierFirstAttemptAt > 6 hours:
-            booking.needsAttention("supplier outcome unknown for 6 hours")
-        else:
-            schedule confirmWithSupplier(booking.id) later with backoff
-        return none
+### Confirm with the supplier
 
+A database-backed job.
 
-capture(booking):
-    try:
-        stripe.capturePaymentIntent(booking.payment.providerId,
-                                    idempotencyKey = "capture-" + booking.id)
-    catch Timeout or UnknownError:                         // 9a
-        intent = stripe.getPaymentIntent(booking.payment.providerId)
-        if intent.status == requires_capture:
-            schedule confirmWithSupplier(booking.id) later; return
-        if intent.status != succeeded:
-            compensate(booking); return
-    catch CaptureRejected:
-        compensate(booking); return
-    booking.payment.transition(AUTHORIZED -> CAPTURED)
-    booking.confirm()                                      // CONFIRMING -> CONFIRMED
+```java
+void confirmWithSupplier(UUID bookingId) {
+    Booking booking = bookings.get(bookingId);
+    if (booking.status() != CONFIRMING || !booking.takeSupplierLease()) {
+        return;                                      // BR 8
+    }
+    if (booking.supplierOrderId() == null) {
+        Optional<Order> order = findOrCreateOrder(booking);
+        if (order.isEmpty()) {
+            return;                                  // retry scheduled, failed or escalated
+        }
+        inTransaction(() -> booking.recordSupplierOrder(order.get().id(), order.get().bookingReference()));
+    }
+    capture(booking);
+}
 
-compensate(booking):                                       // 9b
-    quote = duffel.createOrderCancellation(booking.supplierOrderId)
-    if quote.refundTo == BALANCE and quote.refundAmount == booking.total:
-        duffel.confirmOrderCancellation(quote.id)
-        booking.payment.transition(AUTHORIZED -> FAILED)
-        booking.fail("capture rejected")
-    else:
-        booking.needsAttention("capture rejected; cancellation quote " + quote.id)
+Optional<Order> findOrCreateOrder(Booking booking) {
+    if (booking.supplierOutcomeUnknown()) {          // 7d: did an earlier attempt book it?
+        Optional<Order> earlier = duffel.listRecentOrders().stream()
+                .filter(o -> o.offerId().equals(booking.offerId())
+                        && booking.id().toString().equals(o.metadata().get("bookingId")))
+                .filter(o -> o.paidAt() != null)
+                .findFirst();
+        if (earlier.isPresent()) {
+            return earlier;
+        }
+    }
 
+    PaymentIntent intent = stripe.getPaymentIntent(booking.payment().providerId());
+    if (intent.status() != REQUIRES_CAPTURE || !intent.amountCapturable().equals(booking.total())) {
+        booking.payment().transition(AUTHORIZED, FAILED);
+        booking.fail("payment not capturable");      // 7a
+        return Optional.empty();
+    }
 
-// scheduled, every minute
-expireUnpaidBookings():
-    for booking in bookings.where(status = PENDING_PAYMENT and paymentWindowEndsAt <= now):
-        if booking.payment.providerId is not null
-           and stripe.getPaymentIntent(booking.payment.providerId).status == requires_capture:
-            markAuthorized(booking.payment)                // 4c: missed webhook
-            continue
-        if booking.transition(PENDING_PAYMENT -> EXPIRED): // claim first, then touch Stripe
-            booking.payment.transition(REQUIRES_PAYMENT -> CANCELLED)
-            if booking.payment.providerId is not null:
-                stripe.cancelPaymentIntent(booking.payment.providerId)   // retried until it succeeds
+    try {
+        Order order = duffel.createOrder(OrderType.INSTANT, booking.offerId(), booking.passengers(),
+                List.of(Payment.balance(booking.total())),
+                Map.of("bookingId", booking.id()));
+        if (order.paidAt() == null) {
+            throw new UnknownOutcomeException();     // 8a
+        }
+        return Optional.of(order);
+    } catch (DuffelRejectedException e) {
+        if (booking.supplierOutcomeUnknown()) {      // the first attempt may have booked the offer
+            booking.needsAttention("rejected after an unknown attempt: " + e.reason());
+            return Optional.empty();
+        }
+        stripe.cancelPaymentIntent(booking.payment().providerId());      // 7b: void
+        booking.payment().transition(AUTHORIZED, VOIDED);
+        booking.fail(e.reason());
+        if (e.reason() == INSUFFICIENT_BALANCE) {
+            alertAdmin(booking);                     // 7c
+        }
+        return Optional.empty();
+    } catch (TimeoutException | UnknownOutcomeException e) {
+        booking.setSupplierOutcomeUnknown(true);     // 7d
+        if (Duration.between(booking.supplierFirstAttemptAt(), now()).toHours() >= 6) {
+            booking.needsAttention("supplier outcome unknown for 6 hours");
+        } else {
+            jobs.scheduleWithBackoff(confirmWithSupplier(booking.id()));
+        }
+        return Optional.empty();
+    }
+}
+```
 
-// scheduled, every 5 minutes
-resumeStuckConfirmations():
-    for booking in bookings.where(status = CONFIRMING and supplierLeaseUntil < now
-                                  and no confirmWithSupplier job scheduled):
-        schedule confirmWithSupplier(booking.id)
+### Capture, or compensate
+
+```java
+void capture(Booking booking) {
+    String intentId = booking.payment().providerId();
+    try {
+        stripe.capturePaymentIntent(intentId, "capture-" + booking.id());
+    } catch (TimeoutException | StripeUnknownException e) {         // 9a: read before acting
+        PaymentIntent intent = stripe.getPaymentIntent(intentId);
+        if (intent.status() == REQUIRES_CAPTURE) {
+            jobs.scheduleLater(confirmWithSupplier(booking.id()));
+            return;
+        }
+        if (intent.status() != SUCCEEDED) {
+            compensate(booking);
+            return;
+        }
+    } catch (CaptureRejectedException e) {
+        compensate(booking);
+        return;
+    }
+    booking.payment().transition(AUTHORIZED, CAPTURED);
+    booking.confirm();                               // CONFIRMING -> CONFIRMED
+}
+
+void compensate(Booking booking) {                   // 9b
+    CancellationQuote quote = duffel.createOrderCancellation(booking.supplierOrderId());
+    if (quote.refundTo() == BALANCE && quote.refundAmount().equals(booking.total())) {
+        duffel.confirmOrderCancellation(quote.id());
+        booking.payment().transition(AUTHORIZED, FAILED);
+        booking.fail("capture rejected");
+    } else {
+        booking.needsAttention("capture rejected; cancellation quote " + quote.id());
+    }
+}
+```
+
+### Scheduled jobs
+
+```java
+@Scheduled(every = "1m")
+void expireUnpaidBookings() {
+    for (Booking booking : bookings.pendingPaymentWithWindowEndedBefore(now())) {
+        String intentId = booking.payment().providerId();
+        if (intentId != null && stripe.getPaymentIntent(intentId).status() == REQUIRES_CAPTURE) {
+            markAuthorized(booking.payment());       // 4c: missed webhook
+            continue;
+        }
+        if (booking.transition(PENDING_PAYMENT, EXPIRED)) {        // claim first, then touch Stripe
+            booking.payment().transition(REQUIRES_PAYMENT, CANCELLED);
+            if (intentId != null) {
+                stripe.cancelPaymentIntent(intentId);               // retried until it succeeds
+            }
+        }
+    }
+}
+
+@Scheduled(every = "5m")
+void resumeStuckConfirmations() {
+    for (Booking booking : bookings.confirmingWithLapsedLeaseAndNoJob()) {
+        jobs.schedule(confirmWithSupplier(booking.id()));
+    }
+}
 ```
 
 # Notes

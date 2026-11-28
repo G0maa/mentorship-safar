@@ -1,6 +1,6 @@
-# booking-project
+# mentorship-safar
 
-A flight and hotel search-and-booking backend in the style of Skyscanner and Booking.com, built for the Java mentorship. Travellers search for flights and stays, compare offers and book them.
+Safar (سفر, "travel" in Arabic and Farsi) is a flight and hotel search-and-booking backend in the style of Skyscanner and Booking.com, built for the Java mentorship. Travellers search for flights and stays, compare offers and book them.
 
 **Stack:** not chosen yet. It will follow [mentorship-restaurant](https://github.com/G0maa/mentorship-restaurant) unless an ADR says otherwise. Record each choice in `.docs/tech-stack.md`, and the significant ones as an ADR.
 

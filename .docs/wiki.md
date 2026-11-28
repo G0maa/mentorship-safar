@@ -1,6 +1,6 @@
 # Wiki
 
-All booking-project documentation lives here. Start with this page.
+All Safar documentation lives here. Start with this page.
 
 ## Contents
 

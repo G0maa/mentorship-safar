@@ -14,13 +14,18 @@ erDiagram
     BOOKING {
         uuid id PK
         uuid traveller_id FK
+        string idempotency_key "unique per traveller"
         string status
         string offer_id "Duffel off_..."
         timestamp offer_expires_at
+        timestamp payment_window_ends_at
         bigint total_amount "minor units"
         string currency
-        string supplier_order_id "Duffel ord_..., null until confirmed"
+        string supplier_order_id "Duffel ord_..."
         string supplier_booking_reference
+        timestamp supplier_lease_until
+        boolean supplier_outcome_unknown
+        timestamp supplier_first_attempt_at
         string failure_reason
         timestamp created_at
         timestamp confirmed_at
@@ -39,7 +44,7 @@ erDiagram
         uuid id PK
         uuid booking_id FK
         string provider "STRIPE"
-        string provider_payment_id "pi_..."
+        string provider_payment_id "pi_..., null until created"
         string status
         bigint amount "minor units"
         string currency
@@ -51,7 +56,7 @@ erDiagram
     }
     PAYMENT_EVENT {
         uuid id PK
-        uuid payment_id FK
+        uuid payment_id FK "null for unknown PaymentIntents"
         string provider
         string provider_event_id UK "evt_..."
         string type

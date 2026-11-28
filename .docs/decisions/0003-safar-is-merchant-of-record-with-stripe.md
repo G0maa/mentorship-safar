@@ -13,5 +13,6 @@ Safar is the merchant of record. It charges the traveller through Stripe, in tes
 ## Consequences
 - Safar owns the payment state machine, signed-webhook handling, idempotency and the failure cases between Stripe and Duffel, which is more to build than Duffel Payments.
 - The traveller is never charged for a booking the supplier rejected.
+- Safar carries the opposite risk: having paid Duffel from its balance without collecting from the traveller, if capture fails after the order is created. The flow checks the authorization is capturable before booking, cancels the order when the refund to the balance is full, and hands every other case to the System Admin.
 - Card data stays inside Stripe Elements, so Safar handles only Stripe IDs.
 - Refunds on cancellation become Safar's job too, in a later use-case.

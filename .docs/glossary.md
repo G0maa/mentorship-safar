@@ -10,7 +10,7 @@ _Owner: TODO · Last reviewed: TODO_
 | --- | --- |
 | Search | A traveller's query: origin and destination or location, dates and party size. It returns offers and commits to nothing. |
 | Offer | A priced, bookable option returned by a search: a flight itinerary at a fare, or a room at a rate. It may expire or change price before booking. |
-| Booking | A committed reservation created from an offer, with a lifecycle of its own (TODO: `domain/state-machines.md`). |
+| Booking | A committed reservation created from an offer, with a lifecycle of its own (see the state machine in [pay-for-booking](./use-cases/booking/pay-for-booking/pay-for-booking.md#state-machines)). |
 | Property | A place to stay listed on the platform, such as a hotel or an apartment, with rooms and rates. |
 | Itinerary | The flights that make up one trip: one or more segments, one way or return. |
 | Supplier | The external system Safar books inventory through. For flights this is Duffel. |

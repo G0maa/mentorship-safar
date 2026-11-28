@@ -26,7 +26,7 @@ See [actors](../../../actors/actors.md).
 
 1. **Flights come from Duffel** ([ADR 0002](../../../decisions/0002-book-flights-through-duffel.md)). Safar books through Duffel's flights API rather than integrating airlines directly (NDC), going through a GDS such as Amadeus, or using a seeded dataset.
 2. **Safar is the merchant of record** ([ADR 0003](../../../decisions/0003-safar-is-merchant-of-record-with-stripe.md)). Safar charges the traveller through Stripe and pays Duffel from its prepaid Duffel balance (payment type `balance`). The traveller never pays Duffel directly. The alternative is in Note 1.
-3. **Flights only, for now.** Hotels are in Safar's scope and will follow in a later use-case; Duffel Stays books through the same balance model, so the same pattern is expected to apply.
+3. **Flights only, for now.** Hotels are in Safar's scope and will follow in a later use-case; if they come through Duffel Stays, the same balance model and this pattern apply.
 4. **Booking is paid in full up front** with a Duffel `instant` order. Duffel `hold` orders (reserve now, pay later) are left for later (Note 2).
 
 ## Preconditions
